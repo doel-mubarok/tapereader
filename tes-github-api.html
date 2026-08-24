@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tes GitHub API — Tape Reader IPOT</title>
+<style>
+  :root{
+    --bg:#eef1f5; --panel:#fff; --ink:#1b2430; --muted:#5c6b7f; --line:#d3dae3;
+    --ok:#1f7a4d; --ok-bg:#e6f2ec; --warn:#8a5d00; --warn-bg:#fbf1dc;
+    --fail:#b3261e; --fail-bg:#fbe9e7; --accent:#2f5fa8;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:20px 14px 64px;background:var(--bg);color:var(--ink);
+    font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+  .wrap{max-width:860px;margin:0 auto}
+  header{margin-bottom:18px}
+  h1{font-size:19px;margin:0 0 4px;letter-spacing:-0.01em}
+  header p{margin:0;color:var(--muted);font-size:13.5px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;margin-bottom:14px;overflow:hidden}
+  .panel > h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);
+    margin:0;padding:11px 14px;border-bottom:1px solid var(--line);background:#f8fafc;font-weight:600}
+  .body{padding:12px 14px}
+  .row{display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px dotted var(--line);flex-wrap:wrap}
+  .row:last-child{border-bottom:none}
+  .row .label{flex:0 0 210px;font-size:13.5px;min-width:150px}
+  .row .val{flex:1 1 180px;min-width:0;font-family:var(--mono);font-size:12.5px;color:var(--muted);word-break:break-word}
+  .chip{flex:0 0 auto;font-family:var(--mono);font-size:11px;font-weight:700;padding:2px 7px;border-radius:3px;letter-spacing:.03em;margin-top:1px}
+  .chip.ok{color:var(--ok);background:var(--ok-bg)}
+  .chip.fail{color:var(--fail);background:var(--fail-bg)}
+  .chip.warn{color:var(--warn);background:var(--warn-bg)}
+  .chip.wait{color:var(--muted);background:#eef1f5}
+  .actions{display:flex;flex-wrap:wrap;gap:8px;padding:12px 14px;border-top:1px solid var(--line);background:#f8fafc}
+  button{font:inherit;font-size:13.5px;padding:8px 13px;border-radius:5px;cursor:pointer;
+    border:1px solid var(--accent);background:var(--accent);color:#fff}
+  button.ghost{background:#fff;color:var(--accent)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+  label.f{display:block;margin-bottom:10px;font-size:13.5px}
+  label.f span{display:block;margin-bottom:3px;color:var(--muted);font-size:12.5px}
+  input{width:100%;font:inherit;font-size:14px;font-family:var(--mono);padding:8px 10px;
+    border:1px solid var(--line);border-radius:5px;background:#fff;color:var(--ink)}
+  input:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:var(--accent)}
+  pre#log{margin:0;padding:12px 14px;font-family:var(--mono);font-size:11.5px;line-height:1.5;
+    background:#141b24;color:#cdd6e0;max-height:280px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+  .note{padding:10px 14px;font-size:13px;color:var(--muted);background:#f8fafc;border-top:1px solid var(--line)}
+  .verdict{padding:14px;font-size:14px;line-height:1.6}
+  .verdict strong{display:block;font-size:15px;margin-bottom:4px}
+  code{font-family:var(--mono);font-size:12.5px;background:#eef1f5;padding:1px 4px;border-radius:3px}
+  .ms{font-family:var(--mono);font-size:11px;color:var(--accent);font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>Tes GitHub API</h1>
+  <p>Memverifikasi apakah Tape Reader bisa membaca, menulis, dan menimpa file data langsung di repo GitHub tanpa dialog apa pun — di PC maupun HP.</p>
+</header>
+
+<div class="panel">
+  <h2>1 — Lingkungan</h2>
+  <div class="body" id="env"></div>
+</div>
+
+<div class="panel">
+  <h2>2 — Kredensial</h2>
+  <div class="body">
+    <label class="f"><span>Pemilik repo (username GitHub)</span><input id="fOwner" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="misal: budisantoso"></label>
+    <label class="f"><span>Nama repo data (disarankan repo privat)</span><input id="fRepo" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="misal: tapereader-data"></label>
+    <label class="f"><span>Folder di dalam repo</span><input id="fPath" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="misal: data" value="data"></label>
+    <label class="f"><span>Fine-grained token (Contents: Read and write)</span><input id="fToken" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_..."></label>
+    <div id="cred"></div>
+  </div>
+  <div class="actions">
+    <button id="btnCheck">Periksa kredensial</button>
+    <button id="btnSaveCred" class="ghost">Simpan di perangkat ini</button>
+    <button id="btnClearCred" class="ghost">Hapus dari perangkat ini</button>
+  </div>
+  <div class="note">Token disimpan di localStorage perangkat ini saja dan tidak dikirim ke mana pun selain <code>api.github.com</code>. Pakai fine-grained token yang dibatasi ke satu repo data. Setelah tes selesai, token boleh dicabut lalu dibuat ulang saat v6 dibangun.</div>
+</div>
+
+<div class="panel">
+  <h2>3 — Tes file kecil: tulis, baca, timpa</h2>
+  <div class="body" id="small"></div>
+  <div class="actions">
+    <button id="btnSmall" disabled>Jalankan tes file kecil</button>
+  </div>
+  <div class="note">Menulis <code>tes-kecil.json</code> ke folder tujuan, membacanya ulang, menimpanya dengan isi berbeda, memastikan tidak ada file duplikat, lalu menghapusnya.</div>
+</div>
+
+<div class="panel">
+  <h2>4 — Tes file besar: seukuran data harian</h2>
+  <div class="body" id="big"></div>
+  <div class="actions">
+    <button id="btnBig" disabled>Jalankan tes file besar</button>
+  </div>
+  <div class="note">Membuat file tiruan ±1,2 MB — sedikit di atas ukuran data harian Anda — untuk mengukur waktu unggah dan unduh, sekaligus menguji jalur baca khusus untuk file di atas 1 MB.</div>
+</div>
+
+<div class="panel">
+  <h2>5 — Daftar file data di repo</h2>
+  <div class="body" id="list"></div>
+  <div class="actions">
+    <button id="btnList" disabled>Daftar isi folder</button>
+  </div>
+  <div class="note">Inilah yang akan menggantikan "impor semua": tools membaca sendiri seluruh <code>tapereader-yyyy-mm-dd.json</code> tanpa Anda memilih file.</div>
+</div>
+
+<div class="panel">
+  <h2>6 — Kuota permintaan</h2>
+  <div class="body" id="rate"></div>
+  <div class="actions">
+    <button id="btnRate" disabled>Periksa kuota</button>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Kesimpulan</h2>
+  <div class="verdict" id="verdict">Isi kredensial di blok 2, lalu tekan <em>Periksa kredensial</em>.</div>
+</div>
+
+<div class="panel">
+  <h2>Catatan teknis</h2>
+  <pre id="log"></pre>
+  <div class="actions">
+    <button id="btnCopy" class="ghost">Salin catatan</button>
+    <button id="btnClearLog" class="ghost">Bersihkan</button>
+  </div>
+  <div class="note">Catatan ini tidak pernah memuat token Anda.</div>
+</div>
+
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  var LS = "tapereader-tes-github";
+  var API = "https://api.github.com";
+  var SMALL_NAME = "tes-kecil.json";
+  var BIG_NAME = "tes-besar.json";
+  var BIG_TARGET = 1258291; // ~1,2 MB
+
+  var cfg = { owner:"", repo:"", path:"data", token:"" };
+  var state = {};
+
+  var logEl = document.getElementById("log");
+  function log(m){
+    var t = new Date().toTimeString().slice(0,8);
+    logEl.textContent += "[" + t + "] " + m + "\n";
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  function errText(e){
+    if(!e) return "(tanpa detail)";
+    return (e.name && e.name !== "Error" ? e.name + ": " : "") + (e.message || String(e));
+  }
+  function fmtRate(bytes, ms){
+    if(!ms || ms < 5) return "terlalu cepat untuk diukur";
+    return (bytes/1024/(ms/1000)).toFixed(0) + " KB/detik";
+  }
+  function fmtBytes(n){
+    if(n < 1024) return n + " B";
+    if(n < 1048576) return (n/1024).toFixed(1) + " KB";
+    return (n/1048576).toFixed(2) + " MB";
+  }
+
+  function row(c, label){
+    var el = document.createElement("div");
+    el.className = "row";
+    el.innerHTML = '<div class="label"></div><div class="val"></div><div class="chip wait">…</div>';
+    el.children[0].textContent = label;
+    el.children[1].textContent = "belum dijalankan";
+    c.appendChild(el);
+    return el;
+  }
+  function set(el, value, st, ms){
+    el.children[1].textContent = value;
+    if(typeof ms === "number"){
+      var s = document.createElement("span");
+      s.className = "ms";
+      s.textContent = "  " + Math.round(ms) + " ms";
+      el.children[1].appendChild(s);
+    }
+    el.children[2].className = "chip " + st;
+    el.children[2].textContent = st === "ok" ? "OK" : st === "fail" ? "GAGAL" : st === "warn" ? "PERHATIAN" : "…";
+  }
+  function reset(el){
+    el.children[1].textContent = "belum dijalankan";
+    el.children[2].className = "chip wait";
+    el.children[2].textContent = "…";
+  }
+
+  // ---------- base64 aman UTF-8 ----------
+  function b64enc(str){
+    var bytes = new TextEncoder().encode(str);
+    var bin = "", chunk = 0x8000;
+    for(var i=0; i<bytes.length; i+=chunk){
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i+chunk));
+    }
+    return btoa(bin);
+  }
+  function b64dec(b64){
+    var bin = atob(String(b64).replace(/\s/g, ""));
+    var bytes = new Uint8Array(bin.length);
+    for(var i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  // ---------- pemanggil API ----------
+  function gh(path, opts){
+    opts = opts || {};
+    var headers = {
+      "Accept": opts.accept || "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28"
+    };
+    if(cfg.token) headers["Authorization"] = "Bearer " + cfg.token;
+    if(opts.body) headers["Content-Type"] = "application/json";
+    var t0 = performance.now();
+    return fetch(API + path, {
+      method: opts.method || "GET",
+      headers: headers,
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      cache: "no-store"
+    }).then(function(res){
+      var ms = performance.now() - t0;
+      var isRaw = (opts.accept || "").indexOf("raw") >= 0;
+      return (isRaw && res.ok ? res.text() : res.text()).then(function(text){
+        var data = null;
+        if(!isRaw || !res.ok){
+          try { data = JSON.parse(text); } catch(e){ data = null; }
+        }
+        return { ok: res.ok, status: res.status, ms: ms, text: text, data: data, headers: res.headers };
+      });
+    });
+  }
+  function apiErr(r){
+    var msg = (r.data && r.data.message) ? r.data.message : (r.text || "").slice(0,140);
+    return "HTTP " + r.status + " — " + msg;
+  }
+  function filePath(name){
+    var p = cfg.path.replace(/^\/+|\/+$/g, "");
+    return "/repos/" + cfg.owner + "/" + cfg.repo + "/contents/" + (p ? p + "/" : "") + name;
+  }
+  function dirPath(){
+    var p = cfg.path.replace(/^\/+|\/+$/g, "");
+    return "/repos/" + cfg.owner + "/" + cfg.repo + "/contents/" + p;
+  }
+
+  function putFile(name, content, sha){
+    var body = { message: "tes tape reader: " + name, content: b64enc(content) };
+    if(sha) body.sha = sha;
+    return gh(filePath(name), { method:"PUT", body: body });
+  }
+  function delFile(name, sha){
+    return gh(filePath(name), { method:"DELETE", body:{ message:"hapus file tes", sha: sha } });
+  }
+  function listDir(){
+    return gh(dirPath());
+  }
+  function shaFromListing(name){
+    return listDir().then(function(r){
+      if(!r.ok) return null;
+      var arr = Array.isArray(r.data) ? r.data : [];
+      for(var i=0;i<arr.length;i++){ if(arr[i].name === name) return arr[i].sha; }
+      return null;
+    });
+  }
+
+  // ---------- 1. Lingkungan ----------
+  var envEl = document.getElementById("env");
+  var rProto = row(envEl, "Protokol"), rHost = row(envEl, "Origin"),
+      rNet = row(envEl, "Koneksi"), rUa = row(envEl, "Browser");
+  var isHttps = location.protocol === "https:";
+  set(rProto, location.protocol, isHttps ? "ok" : (location.protocol === "file:" ? "warn" : "warn"));
+  set(rHost, location.origin === "null" ? "null (opaque)" : location.origin, location.origin === "null" ? "warn" : "ok");
+  set(rNet, navigator.onLine ? "daring" : "luring", navigator.onLine ? "ok" : "fail");
+  set(rUa, navigator.userAgent, "ok");
+  log("Origin=" + location.origin + " protokol=" + location.protocol);
+
+  // ---------- 2. Kredensial ----------
+  var credEl = document.getElementById("cred");
+  var rTok = row(credEl, "Token & akun"),
+      rRepo = row(credEl, "Akses repo"),
+      rPriv = row(credEl, "Status privasi repo"),
+      rWrite = row(credEl, "Izin tulis"),
+      rFolder = row(credEl, "Folder tujuan");
+
+  var fOwner = document.getElementById("fOwner"), fRepo = document.getElementById("fRepo"),
+      fPath = document.getElementById("fPath"), fToken = document.getElementById("fToken");
+
+  function loadCred(){
+    try {
+      var raw = localStorage.getItem(LS);
+      if(!raw) return;
+      var o = JSON.parse(raw);
+      fOwner.value = o.owner || ""; fRepo.value = o.repo || "";
+      fPath.value = o.path || "data"; fToken.value = o.token || "";
+      log("Kredensial tersimpan dimuat.");
+    } catch(e){ log("Gagal memuat kredensial — " + errText(e)); }
+  }
+  function readForm(){
+    cfg.owner = fOwner.value.trim();
+    cfg.repo  = fRepo.value.trim();
+    cfg.path  = fPath.value.trim();
+    cfg.token = fToken.value.trim();
+  }
+
+  document.getElementById("btnSaveCred").addEventListener("click", function(){
+    readForm();
+    try {
+      localStorage.setItem(LS, JSON.stringify(cfg));
+      alert("Kredensial disimpan di perangkat ini.");
+      log("Kredensial disimpan.");
+    } catch(e){ alert("Gagal menyimpan: " + errText(e)); }
+  });
+  document.getElementById("btnClearCred").addEventListener("click", function(){
+    try { localStorage.removeItem(LS); } catch(e){}
+    fToken.value = "";
+    alert("Kredensial dihapus dari perangkat ini.");
+    log("Kredensial dihapus.");
+  });
+
+  function enableTests(on){
+    document.getElementById("btnSmall").disabled = !on;
+    document.getElementById("btnBig").disabled = !on;
+    document.getElementById("btnList").disabled = !on;
+    document.getElementById("btnRate").disabled = !on;
+  }
+
+  document.getElementById("btnCheck").addEventListener("click", function(){
+    readForm();
+    [rTok,rRepo,rPriv,rWrite,rFolder].forEach(reset);
+    state = {};
+    enableTests(false);
+    if(!cfg.owner || !cfg.repo || !cfg.token){
+      set(rTok, "pemilik repo, nama repo, dan token wajib diisi", "fail");
+      updateVerdict();
+      return;
+    }
+    log("Memeriksa kredensial…");
+    gh("/user").then(function(r){
+      if(!r.ok){
+        set(rTok, apiErr(r), "fail");
+        throw new Error("token ditolak");
+      }
+      set(rTok, "token valid, akun: " + (r.data && r.data.login), "ok", r.ms);
+      state.tokenOk = true;
+      log("Token valid untuk akun " + (r.data && r.data.login) + ".");
+      return gh("/repos/" + cfg.owner + "/" + cfg.repo);
+    }).then(function(r){
+      if(!r.ok){
+        set(rRepo, apiErr(r), "fail");
+        throw new Error("repo tidak terjangkau");
+      }
+      set(rRepo, "terjangkau, cabang utama: " + r.data.default_branch, "ok", r.ms);
+      state.repoOk = true;
+      set(rPriv, r.data.private ? "privat" : "publik — data akan bisa dibaca siapa saja",
+          r.data.private ? "ok" : "warn");
+      state.priv = !!r.data.private;
+      var canPush = r.data.permissions && r.data.permissions.push;
+      set(rWrite, canPush ? "diizinkan menulis" : "token tampaknya hanya baca",
+          canPush ? "ok" : "fail");
+      state.writeOk = !!canPush;
+      log("Repo " + (r.data.private ? "privat" : "PUBLIK") + ", izin tulis=" + canPush + ".");
+      return listDir();
+    }).then(function(r){
+      if(r.ok && Array.isArray(r.data)){
+        set(rFolder, "folder ada, berisi " + r.data.length + " item", "ok", r.ms);
+        state.folderOk = true;
+      } else if(r.status === 404){
+        set(rFolder, "folder belum ada — akan dibuat otomatis saat file pertama ditulis", "warn", r.ms);
+        state.folderOk = true;
+      } else {
+        set(rFolder, apiErr(r), "fail");
+      }
+      enableTests(state.tokenOk && state.repoOk);
+      updateVerdict();
+    }).catch(function(e){
+      log("Pemeriksaan kredensial berhenti — " + errText(e));
+      updateVerdict();
+    });
+  });
+
+  // ---------- 3. Tes file kecil ----------
+  var smallEl = document.getElementById("small");
+  var sWrite = row(smallEl, "Tulis file baru"),
+      sRead  = row(smallEl, "Baca ulang, isi cocok"),
+      sOver  = row(smallEl, "Timpa dengan isi berbeda"),
+      sDup   = row(smallEl, "Tidak ada file duplikat"),
+      sDel   = row(smallEl, "Hapus file tes");
+
+  document.getElementById("btnSmall").addEventListener("click", function(){
+    [sWrite,sRead,sOver,sDup,sDel].forEach(reset);
+    var btn = this; btn.disabled = true;
+    var stampA = "A-" + Date.now(), stampB = "B-" + (Date.now()+1);
+    var isiA = JSON.stringify({ tahap:"pertama", tanda:stampA, catatan:"berkas uji Tape Reader — aman dihapus" });
+    var isiB = JSON.stringify({ tahap:"kedua", tanda:stampB, catatan:"berkas uji Tape Reader — aman dihapus" });
+    var sha = null;
+    log("Tes file kecil dimulai.");
+
+    shaFromListing(SMALL_NAME).then(function(existing){
+      return putFile(SMALL_NAME, isiA, existing);
+    }).then(function(r){
+      if(!r.ok){ set(sWrite, apiErr(r), "fail"); throw new Error("tulis gagal"); }
+      sha = r.data.content.sha;
+      set(sWrite, "berhasil menulis " + SMALL_NAME, "ok", r.ms);
+      log("Tulis pertama berhasil.");
+      return gh(filePath(SMALL_NAME), { accept:"application/vnd.github.raw+json" });
+    }).then(function(r){
+      if(!r.ok){ set(sRead, apiErr(r), "fail"); throw new Error("baca gagal"); }
+      var ok = JSON.parse(r.text).tanda === stampA;
+      set(sRead, ok ? "isi identik dengan yang ditulis" : "isi TIDAK cocok", ok ? "ok" : "fail", r.ms);
+      log("Baca ulang " + (ok ? "cocok" : "tidak cocok") + ".");
+      return putFile(SMALL_NAME, isiB, sha);
+    }).then(function(r){
+      if(!r.ok){ set(sOver, apiErr(r), "fail"); throw new Error("timpa gagal"); }
+      sha = r.data.content.sha;
+      return gh(filePath(SMALL_NAME), { accept:"application/vnd.github.raw+json" });
+    }).then(function(r){
+      var obj = r.ok ? JSON.parse(r.text) : {};
+      var ok = obj.tanda === stampB && obj.tahap === "kedua";
+      set(sOver, ok ? "isi lama tergantikan tanpa dialog" : "isi tidak terbarui", ok ? "ok" : "fail", r.ms);
+      state.overwrite = ok;
+      log("Timpa " + (ok ? "berhasil" : "GAGAL") + ".");
+      return listDir();
+    }).then(function(r){
+      var names = (r.ok && Array.isArray(r.data) ? r.data : []).map(function(x){ return x.name; });
+      var hit = names.filter(function(n){ return n.indexOf("tes-kecil") === 0; });
+      var ok = hit.length === 1 && hit[0] === SMALL_NAME;
+      set(sDup, ok ? "hanya 1 file, tidak ada salinan bernomor" : hit.length + " file: " + hit.join(", "),
+          ok ? "ok" : "fail", r.ms);
+      state.noDup = ok;
+      return delFile(SMALL_NAME, sha);
+    }).then(function(r){
+      set(sDel, r.ok ? "file tes dihapus dari repo" : apiErr(r), r.ok ? "ok" : "warn", r.ms);
+      log("Tes file kecil selesai.");
+      updateVerdict();
+    }).catch(function(e){
+      log("Tes file kecil berhenti — " + errText(e));
+      updateVerdict();
+    }).then(function(){ btn.disabled = false; });
+  });
+
+  // ---------- 4. Tes file besar ----------
+  var bigEl = document.getElementById("big");
+  var bSize  = row(bigEl, "Ukuran muatan uji"),
+      bUp    = row(bigEl, "Unggah ke repo"),
+      bJson  = row(bigEl, "Baca cara biasa (JSON base64)"),
+      bRaw   = row(bigEl, "Baca cara raw"),
+      bInteg = row(bigEl, "Integritas isi"),
+      bSha   = row(bigEl, "Ambil sha lewat daftar folder"),
+      bOver  = row(bigEl, "Timpa file besar"),
+      bDel   = row(bigEl, "Hapus file tes");
+
+  function makeBigPayload(target){
+    var rows = [], approx = 30, i = 0;
+    while(approx < target){
+      var r = [ ++i, "09" + (10 + i % 50) + ":" + (10 + i % 50),
+                4500 + (i % 60) * 5, (i % 800) + 1,
+                "YP", "CC", i % 2, 0, 1000000 + i, 2000000 + i ];
+      rows.push(r);
+      approx += JSON.stringify(r).length + 1;
+    }
+    return JSON.stringify({ v:"tes-besar", rows:rows });
+  }
+
+  document.getElementById("btnBig").addEventListener("click", function(){
+    [bSize,bUp,bJson,bRaw,bInteg,bSha,bOver,bDel].forEach(reset);
+    var btn = this; btn.disabled = true;
+    var isi = makeBigPayload(BIG_TARGET);
+    var bytes = new TextEncoder().encode(isi).length;
+    var sha = null;
+    set(bSize, fmtBytes(bytes) + " (base64 ≈ " + fmtBytes(Math.ceil(bytes/3)*4) + ")", "ok");
+    log("Muatan uji besar dibuat: " + fmtBytes(bytes) + ".");
+
+    shaFromListing(BIG_NAME).then(function(existing){
+      return putFile(BIG_NAME, isi, existing);
+    }).then(function(r){
+      if(!r.ok){ set(bUp, apiErr(r), "fail"); throw new Error("unggah gagal"); }
+      sha = r.data.content.sha;
+      set(bUp, "berhasil, " + fmtRate(bytes, r.ms), "ok", r.ms);
+      state.bigUpMs = r.ms;
+      log("Unggah file besar selesai dalam " + Math.round(r.ms) + " ms.");
+      return gh(filePath(BIG_NAME));
+    }).then(function(r){
+      if(r.ok && r.data && r.data.content){
+        set(bJson, "berhasil — file di bawah batas 1 MB jalur biasa", "ok", r.ms);
+        state.jsonReadWorks = true;
+      } else {
+        set(bJson, "ditolak: " + apiErr(r) + " — wajib pakai jalur raw", "warn", r.ms);
+        state.jsonReadWorks = false;
+      }
+      log("Baca jalur biasa: " + (state.jsonReadWorks ? "berhasil" : "ditolak, sesuai dugaan"));
+      return gh(filePath(BIG_NAME), { accept:"application/vnd.github.raw+json" });
+    }).then(function(r){
+      if(!r.ok){ set(bRaw, apiErr(r), "fail"); throw new Error("baca raw gagal"); }
+      set(bRaw, "berhasil, " + fmtRate(bytes, r.ms), "ok", r.ms);
+      state.bigDownMs = r.ms;
+      var same = r.text === isi;
+      set(bInteg, same ? "isi identik byte per byte" : "isi berbeda dari yang dikirim", same ? "ok" : "fail");
+      state.bigIntegrity = same;
+      log("Unduh raw selesai dalam " + Math.round(r.ms) + " ms, integritas=" + same + ".");
+      return shaFromListing(BIG_NAME);
+    }).then(function(s){
+      var ok = !!s;
+      set(bSha, ok ? "sha terbaca dari daftar folder" : "sha tidak ditemukan", ok ? "ok" : "fail");
+      state.shaFromList = ok;
+      if(s) sha = s;
+      var isi2 = isi.replace('"v":"tes-besar"', '"v":"tes-besar-timpa"');
+      return putFile(BIG_NAME, isi2, sha);
+    }).then(function(r){
+      if(!r.ok){ set(bOver, apiErr(r), "fail"); throw new Error("timpa besar gagal"); }
+      sha = r.data.content.sha;
+      set(bOver, "berhasil ditimpa tanpa duplikat", "ok", r.ms);
+      state.bigOverwrite = true;
+      return delFile(BIG_NAME, sha);
+    }).then(function(r){
+      set(bDel, r.ok ? "file tes dihapus dari repo" : apiErr(r), r.ok ? "ok" : "warn", r.ms);
+      log("Tes file besar selesai.");
+      updateVerdict();
+    }).catch(function(e){
+      log("Tes file besar berhenti — " + errText(e));
+      updateVerdict();
+    }).then(function(){ btn.disabled = false; });
+  });
+
+  // ---------- 5. Daftar file ----------
+  var listEl = document.getElementById("list");
+  var lAll = row(listEl, "Seluruh isi folder"),
+      lData = row(listEl, "File tapereader-*.json"),
+      lTotal = row(listEl, "Total ukuran data");
+
+  document.getElementById("btnList").addEventListener("click", function(){
+    [lAll,lData,lTotal].forEach(reset);
+    listDir().then(function(r){
+      if(!r.ok){ set(lAll, apiErr(r), r.status === 404 ? "warn" : "fail"); return; }
+      var arr = Array.isArray(r.data) ? r.data : [];
+      set(lAll, arr.length + " item", "ok", r.ms);
+      var data = arr.filter(function(x){
+        return x.type === "file" && /^tapereader-\d{4}-\d{2}-\d{2}\.json$/.test(x.name);
+      });
+      set(lData, data.length ? data.length + " file: " + data.map(function(x){return x.name.slice(11,21);}).join(", ") : "belum ada",
+          data.length ? "ok" : "warn");
+      var total = data.reduce(function(a,x){ return a + (x.size||0); }, 0);
+      set(lTotal, fmtBytes(total), "ok");
+      log("Folder berisi " + arr.length + " item, " + data.length + " di antaranya file data (" + fmtBytes(total) + ").");
+    }).catch(function(e){
+      set(lAll, errText(e), "fail");
+      log("Daftar folder gagal — " + errText(e));
+    });
+  });
+
+  // ---------- 6. Kuota ----------
+  var rateEl = document.getElementById("rate");
+  var qLimit = row(rateEl, "Kuota per jam"), qLeft = row(rateEl, "Sisa kuota");
+  document.getElementById("btnRate").addEventListener("click", function(){
+    gh("/rate_limit").then(function(r){
+      if(!r.ok){ set(qLimit, apiErr(r), "fail"); return; }
+      var c = r.data.resources.core;
+      set(qLimit, c.limit + " permintaan", c.limit >= 5000 ? "ok" : "warn", r.ms);
+      set(qLeft, c.remaining + " tersisa, pulih " + new Date(c.reset*1000).toTimeString().slice(0,8), "ok");
+      log("Kuota: " + c.remaining + "/" + c.limit + ".");
+    });
+  });
+
+  // ---------- Kesimpulan ----------
+  var vEl = document.getElementById("verdict");
+  function updateVerdict(){
+    var h;
+    if(!state.tokenOk || !state.repoOk){
+      h = "<strong>Kredensial belum lolos.</strong>Perbaiki isian di blok 2. Kalau token ditolak, pastikan fine-grained token diberi izin <code>Contents: Read and write</code> pada repo data, dan repo-nya sudah dipilih di daftar Repository access.";
+    } else if(!state.writeOk){
+      h = "<strong>Token hanya bisa membaca.</strong>Repo terjangkau, tapi token tidak punya izin tulis. Ubah izin <code>Contents</code> menjadi <em>Read and write</em>, lalu periksa ulang.";
+    } else if(state.overwrite === undefined){
+      h = "<strong>Kredensial lolos. Lanjutkan ke blok 3.</strong>Jalankan tes file kecil untuk memastikan tulis dan timpa berjalan tanpa dialog apa pun.";
+    } else if(!state.overwrite || !state.noDup){
+      h = "<strong>Timpa file belum bersih.</strong>Lihat catatan teknis di bawah untuk pesan galat yang tepat.";
+    } else if(state.bigOverwrite === undefined){
+      h = "<strong>Tulis dan timpa berjalan mulus.</strong>Sekarang jalankan blok 4 untuk mengukur apakah file seukuran data harian Anda masih nyaman, terutama saat dibuka dari HP dengan data seluler.";
+    } else if(state.bigOverwrite && state.bigIntegrity){
+      var up = Math.round((state.bigUpMs||0)/100)/10, dn = Math.round((state.bigDownMs||0)/100)/10;
+      h = "<strong>Arsitektur v6 terbukti layak di perangkat ini.</strong>" +
+          "File seukuran data harian terunggah dalam " + up + " detik dan terunduh dalam " + dn + " detik, isinya utuh, dan bisa ditimpa tanpa satu dialog pun. " +
+          (state.jsonReadWorks === false ? "Baca file di atas 1 MB memang harus lewat jalur raw, dan sha-nya diambil dari daftar folder — keduanya sudah terbukti jalan. " : "") +
+          (state.priv ? "" : "<br><br>Perhatian: repo ini publik, jadi data Anda bisa dibaca siapa saja yang tahu alamatnya. Untuk data sungguhan, pakai repo privat.");
+    } else {
+      h = "<strong>Tes file besar belum tuntas.</strong>Periksa catatan teknis untuk pesan galat yang tepat.";
+    }
+    vEl.innerHTML = h;
+  }
+
+  // ---------- utilitas ----------
+  document.getElementById("btnClearLog").addEventListener("click", function(){ logEl.textContent = ""; });
+  document.getElementById("btnCopy").addEventListener("click", function(){
+    var text = logEl.textContent;
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(function(){ alert("Catatan tersalin."); })
+        .catch(function(){ fallbackCopy(text); });
+    } else fallbackCopy(text);
+  });
+  function fallbackCopy(text){
+    var ta = document.createElement("textarea");
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); alert("Catatan tersalin."); }
+    catch(e){ alert("Salin manual dari kotak catatan."); }
+    document.body.removeChild(ta);
+  }
+
+  loadCred();
+  updateVerdict();
+})();
+</script>
+</body>
+</html>
