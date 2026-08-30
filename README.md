@@ -1,7 +1,94 @@
-[CHANGELOG-v6.md](https://github.com/user-attachments/files/31397733/CHANGELOG-v6.md)
-# Changelog v6 — Tape Reader IPOT
+# Changelog v6.1.0 — Tape Reader IPOT
 
 Changelog terkompilasi untuk seluruh versi. Versi terbaru di atas.
+
+---
+
+## v6.1.0 — Sinkronisasi dua arah
+
+File: `tape-reader-ipot-v6_1_0.html` · Basis: `tape-reader-ipot-v6_0_0.html`
+
+Memperbaiki penyebab data berbeda antar perangkat meskipun sudah disinkronkan. Seluruh logika analisis tidak disentuh.
+
+### Masalah yang diperbaiki
+
+v6 menyimpan satu penanda per tanggal: tanda tangan isi saat terakhir sama dengan repo. Penanda itu hanya bisa menjawab satu pertanyaan — *apakah perangkat ini berubah* — dan tidak pernah *apakah repo berubah*. Akibatnya empat hal saling menguatkan:
+
+| Titik | Perilaku v6 | Akibatnya |
+|---|---|---|
+| Memilih tanggal di bar filter | Mengunduh hanya kalau tanggal itu belum ada isinya di perangkat ini | Tanggal yang sudah pernah dibuka tidak pernah disegarkan lagi |
+| Kolom `Sinkron` | Membandingkan angka lokal dengan catatan lokal | Tetap hijau `tersinkron` padahal file di repo sudah berubah |
+| Tombol `Sinkronkan` | Hanya mengunggah, tidak pernah mengunduh | Perangkat yang tertinggal justru menimpa data terbaru di repo |
+| Memuat tanggal | Menggabung baris file ke atas baris yang sudah ada | Baris yang dihapus di perangkat lain hidup kembali lalu terunggah balik |
+
+Pengujian pembanding memakai dua perangkat simulasi: perangkat A menempel 5 baris, perangkat B memuatnya, lalu A menambah 4 baris. Pada v6.0.0 perangkat B tetap berhenti di 5 baris berapa kali pun tanggal itu dipilih ulang. Pada v6.1.0 perangkat B ikut menjadi 9 baris.
+
+### Catatan sinkron per tanggal
+
+Catatannya kini berisi tiga hal, bukan satu:
+
+- `sig` — tanda tangan isi tanggal itu saat terakhir sama persis dengan repo
+- `sha` — sidik jari **file di repo** pada saat yang sama
+- `t` — waktu perubahan terakhir di perangkat ini
+
+Dengan `sha` ikut disimpan, "apakah saya berubah" dan "apakah repo berubah" menjadi dua pertanyaan terpisah, dan arah perpindahan bisa ditentukan sendiri per tanggal. Catatan lama berbentuk v6 tetap terbaca; sidik jarinya dianggap belum diketahui, sehingga tanggal itu diperiksa ulang ke repo saat pertama kali dibuka dan tidak pernah dianggap terkini secara diam-diam.
+
+### Enam keadaan di kolom `Sinkron`
+
+| Keadaan | Artinya | Yang dilakukan saat diselaraskan |
+|---|---|---|
+| `tersinkron` | Dua sisi tetap | Tidak ada |
+| `perlu diunggah` | Hanya perangkat ini yang berubah | Unggah |
+| `perlu dimuat ulang` | Hanya repo yang berubah | Muat |
+| `bentrok` | Dua-duanya berubah | Yang stempel waktunya paling baru menang |
+| `belum dimuat` | Ada di repo, belum pernah diunduh ke sini | Muat |
+| `dihapus di repo` | Filenya dihapus perangkat lain, di sini tidak ada perubahan | Ikut dihapus di sini |
+
+### Penyelesaian bentrok: yang terbaru menang
+
+Yang dibandingkan adalah **kapan datanya berubah**, bukan kapan tombolnya ditekan. Waktu itu disimpan sebagai `t` di catatan lokal dan ikut ditulis ke dalam file sebagai `saved`, sehingga kedua sisi memakai satuan yang sama. File tanpa stempel waktu — misalnya sisa ekspor versi lama — dianggap paling tua, supaya data yang ada di tangan tidak pernah kalah oleh file yang umurnya tidak diketahui.
+
+Bentrok muncul terutama setelah menempel data saat luring: perubahan itu tertahan di perangkat, sementara perangkat lain sempat memperbarui tanggal yang sama di repo.
+
+### Memuat berarti mengganti
+
+Satu file memuat seluruh isi satu tanggal, jadi saat tanggal itu dimuat, isinya di perangkat ini dibuang lebih dulu lalu diisi ulang dari file. Penghapusan karenanya ikut sampai ke perangkat lain, bukan hanya sampai ke repo. Tanggal yang filenya dihapus di repo juga ikut dihapus di perangkat ini — tetapi hanya kalau perangkat ini tidak mengubah apa pun sejak terakhir selaras; kalau ada perubahan, datanya justru diunggah kembali.
+
+### Perubahan pada tampilan
+
+- Tombol **Unggah** per baris di blok `04` berganti menjadi **Selaraskan**, karena arahnya kini ditentukan sendiri. Baris yang hanya ada di repo tetap bertombol **Muat**.
+- Kolom `Sinkron` bertambah dari tiga keadaan menjadi enam.
+- Lampu status di blok `01` merinci arah: berapa perlu diunggah, berapa perlu dimuat, berapa bentrok.
+- Bar filter tanggal menandai `· perlu dimuat ulang` dan `· bentrok`, bukan hanya `· belum dimuat`.
+- Tombol **Sinkronkan** bekerja dua arah dan melaporkan hasilnya per arah, termasuk berapa bentrok yang dimenangkan sisi mana.
+- Teks petunjuk menegaskan bahwa pemilik repo, nama repo, dan folder harus persis sama di semua perangkat.
+
+### Perubahan pada perilaku
+
+- **Memilih tanggal di bar filter selalu menyegarkan daftar isi repo lebih dulu,** bukan hanya saat tanggal itu belum ada di perangkat ini. Ini yang membuat tanggal yang sudah pernah dibuka ikut menyusul.
+- **Menempel dan menghapus data juga lewat jalur yang sama,** sehingga tidak pernah lagi menimpa file yang lebih baru tanpa diperiksa.
+- **Cache tidak lagi bisa menyajikan versi lama,** karena sidik jari yang dipakai sebagai kuncinya selalu berasal dari daftar folder yang baru disegarkan.
+
+### Yang tidak berubah
+
+Seluruh logika analisis identik dengan v6: penentuan sisi agresor, pengelompokan sapuan, akumulasi dan distribusi, kartu ringkasan, filter broker, dan panel detail. Format file di repo tetap `tapereader-yyyy-mm-dd.json`, dan file yang ditulis v6 tetap terbaca. Tiga keputusan teknis v6 tetap berlaku: pembacaan lewat media type raw, sidik jari selalu dari daftar folder, dan hasil penulisan tidak pernah diverifikasi dengan membaca ulang.
+
+### Pengujian
+
+62 pemeriksaan lulus, tanpa galat runtime:
+
+- **Paritas analitik v6.0.0 vs v6.1.0** pada `Contoh.xlsx` dan `ContohEndOfDay.xlsx` — 22 pemeriksaan: jumlah baris, seluruh angka kartu ringkasan, peta harga, peringkat broker, serta jumlah baris, total lot, dan total nilai keempat tab
+- **A.** Dua perangkat pada tanggal yang sama, termasuk tanggal yang sudah pernah dibuka di perangkat kedua
+- **B.** Pembanding: v6.0.0 memang berhenti di data lama pada skenario yang sama
+- **C.** Bentrok dua arah — versi repo menang, lalu versi lokal menang
+- **D.** Penghapusan sampai ke perangkat lain
+- **E.** Baris yang dihapus tidak hidup kembali saat dimuat
+- **F.** Luring lalu menyusul saat **Sinkronkan** ditekan
+- **G.** Cache: tanggal yang tidak berubah tidak diunduh ulang, pembacaan selalu raw, tidak ada baca-ulang verifikasi
+- **H.** Tanpa pengaturan GitHub, tool tetap berjalan penuh tanpa satu pun permintaan jaringan
+- **I.** Migrasi catatan sinkron v6 → v6.1 tanpa duplikasi baris
+- **J.** Tanpa galat runtime
+- **K.** File di atas 1 MB: jalur raw, sidik jari dari daftar folder, timpa tanpa duplikat
 
 ---
 
