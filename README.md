@@ -1,6 +1,104 @@
-# Changelog v6.1.0 — Tape Reader IPOT
+# Changelog v6.2.0 — Tape Reader IPOT
 
 Changelog terkompilasi untuk seluruh versi. Versi terbaru di atas.
+
+---
+
+## v6.2.0 — Penyimpanan lokal & pengaman penghapusan
+
+File: `tape-reader-ipot-v6_2_0.html` · Basis: `tape-reader-ipot-v6_1_0.html`
+
+Memperbaiki penyebab file di repo GitHub terhapus sendiri tanpa diminta, dan memindahkan cadangan lokal ke penyimpanan yang kuotanya memadai. Seluruh logika analisis tidak disentuh.
+
+### Masalah yang diperbaiki
+
+Sebuah tanggal yang punya catatan sinkron tetapi tidak punya satu pun baris di perangkat ini bisa berarti dua hal yang bertolak belakang: Anda memang menghapus datanya, atau cadangan lokalnya hilang tanpa Anda minta. v6.1 tidak membedakan keduanya dan selalu menyimpulkan yang pertama — lalu mengirim `DELETE` ke repo.
+
+Cadangan lokal bisa hilang lewat beberapa jalur, dan yang paling sering justru tidak terlihat sebagai kegagalan:
+
+| Jalur | Bagaimana terjadinya |
+|---|---|
+| Kuota `localStorage` habis | Satu hari perdagangan ramai memakan ±0,85 MB, kuota per origin ±5 MB — penuh dalam 5–6 hari. `setItem()` melempar `QuotaExceededError`, v6.1 menangkapnya dengan sekadar menampilkan peringatan, sementara catatan sinkronnya sudah terlanjur tersimpan |
+| Safari iOS | Penyimpanan yang ditulis skrip dibuang otomatis kalau situsnya tujuh hari tidak dikunjungi |
+| Membersihkan data situs | `localStorage` dan IndexedDB ikut terhapus |
+
+Rantai kegagalan yang paling merusak berjalan begini: seluruh isi repo ditarik sekaligus setelah konfigurasi ulang → mulai tanggal ke-5 atau ke-6 penulisan cadangan gagal karena kuota, tapi catatan sinkronnya tetap ditulis → sesi berikutnya membaca catatan sinkron yang lengkap dan data yang tidak ada → seluruh tanggal itu dinilai "dihapus di perangkat ini" → **Sinkronkan** menghapus filenya di repo satu per satu, dengan pesan commit `hapus tapereader yyyy-mm-dd`.
+
+Pengujian pembanding mereproduksi persis skenario itu: tiga tanggal diunggah dari perangkat A, cadangan lokalnya dibuang sementara catatan sinkronnya dibiarkan, lalu **Sinkronkan** ditekan. Pada v6.1.0 ketiga file terhapus lewat tiga permintaan `DELETE`. Pada v6.2.0 tidak ada satu pun `DELETE`; ketiganya justru diunduh kembali.
+
+### A. Cadangan lokal pindah ke IndexedDB
+
+Data per tanggal tidak lagi ditulis di `localStorage`.
+
+| | v6.1 (`localStorage`) | v6.2 (IndexedDB) |
+|---|---|---|
+| Kuota | ±5 MB per origin | Ratusan MB sampai beberapa GB |
+| Muat berapa hari | 5–6 hari | Berbulan-bulan |
+| Bentuk simpan | String hasil `JSON.stringify` | Objek JS langsung |
+| Cara akses | Sinkron | Asinkron |
+
+- Basis data `tapeReaderIPOT` naik dari versi 1 ke versi 2. Store `blobs` (cache isi file, sudah ada sejak v6.1) tetap; store `dates` ditambahkan. `onupgradeneeded` hanya membuat store yang belum ada, jadi pengguna v6.1 naik versi tanpa kehilangan cache-nya.
+- Cache dan data kini berbagi satu pegangan koneksi, bukan membuka-tutup basis data tiap operasi.
+- Tanggal yang tersimpan di versi sebelumnya **dipindahkan sendiri** saat tool pertama kali dibuka. Kunci di `localStorage` baru dihapus setelah penulisan ke IndexedDB berhasil, sehingga migrasi yang terputus tidak pernah kehilangan data — sisanya ikut pada pembukaan berikutnya. Kunci pengaturan GitHub, yang kebetulan berawalan sama, tidak ikut terbawa.
+- `saveDate()` kini mengembalikan Promise dan kegagalannya dilaporkan, bukan ditelan diam-diam.
+- Kalau IndexedDB diblokir, tool jatuh ke `localStorage` seperti sebelumnya. Kalau dua-duanya mati, tool tetap berjalan penuh tanpa cadangan lokal — repo yang jadi penyimpanannya.
+- `localStorage` sekarang hanya menyimpan tiga hal kecil: catatan sinkron, daftar penghapusan, dan pengaturan GitHub.
+
+Karena pembacaan IndexedDB asinkron, urutan pemuatan dibalik: pengaturan dan catatan dibaca lebih dulu supaya tampilan langsung muncul, isi data menyusul, repo dihubungi paling akhir. Selama jendela itu **Sinkronkan** menolak jalan — kalau tidak, seluruh tanggal akan sempat terbaca sebagai tidak berisi.
+
+### C. Hanya penghapusan yang disengaja boleh menghapus di repo
+
+Ditambahkan daftar penghapusan: nama tanggal dicatat saat tombol **Hapus** di blok `03` mengosongkan sebuah tanggal, dan dicabut begitu tanggal itu berisi lagi atau filenya di repo sudah benar-benar terhapus.
+
+- Tanggal tanpa isi di perangkat ini kini hanya dinilai `perlu dihapus di repo` kalau namanya ada di daftar itu. Selain itu dinilai `belum dimuat` dan diunduh ulang — kalau dugaannya keliru, yang terjadi paling buruk hanyalah satu unduhan yang tidak perlu.
+- `ghPush()` memeriksa hal yang sama sekali lagi sebelum menghapus, sehingga jalur unggah tidak bisa menghapus lewat pintu belakang dari pemanggil mana pun.
+- Menghapus **sebagian** isi tanggal tetap berujung menimpa file, bukan menghapusnya — hanya tanggal yang benar-benar habis yang dicatat.
+
+### D. Penghapusan massal ditahan dulu
+
+Kalau satu operasi sinkronisasi akan menghapus lebih dari **dua** file tanggal di repo sekaligus, tanggalnya disebutkan satu per satu dan dimintakan persetujuan. Menolak tidak membatalkan sinkronisasi: penghapusannya saja yang dilewati, sisanya tetap diunggah dan diunduh seperti biasa, dan catatan penghapusannya tetap tersimpan sehingga bisa dijalankan lagi kapan pun lewat tombol **Selaraskan** di baris tanggal itu.
+
+Ambangnya sengaja rendah. Menghapus satu-dua tanggal adalah pekerjaan sehari-hari; menghapus banyak tanggal sekaligus hampir tidak pernah disengaja.
+
+### Perubahan pada tampilan
+
+- Ringkasan hasil sinkronisasi bertambah dua keterangan: jumlah file yang dihapus di repo, dan jumlah penghapusan yang ditahan atas permintaan Anda.
+- Keterangan tempel (tooltip) keadaan `perlu dihapus di repo` diperjelas: hanya penghapusan lewat tombol **Hapus** yang sampai ke keadaan ini.
+- Blok Bantuan bertambah tiga paragraf: perpindahan ke IndexedDB, pembedaan cadangan hilang vs penghapusan disengaja, dan pengaman penghapusan massal.
+- Pesan saat penyimpanan tidak tersedia diperbarui — yang hilang bukan hanya ingatan pengaturan, tapi juga cadangan luring.
+
+### Perubahan pada perilaku
+
+- Penulisan cadangan lokal tidak lagi menahan tampilan; kegagalannya kini dilaporkan.
+- Menekan **Sinkronkan** dalam sepersekian detik pertama setelah tool dibuka akan ditolak dengan pesan, bukan dijalankan di atas data yang belum lengkap.
+- Fungsi `savedDates()` yang tidak pernah dipakai dan terikat `localStorage` dihapus.
+
+### Yang tidak berubah
+
+Seluruh logika analisis: deteksi sisi agresor, pengelompokan sapuan, akumulasi, distribusi, kartu broker, kartu ringkasan, peta harga, filter broker, dan format file di repo. Enam keadaan kolom `Sinkron`, penyelesaian bentrok dengan yang terbaru menang, dan aturan memuat berarti mengganti semuanya tetap seperti v6.1.
+
+### Pengujian
+
+101 pemeriksaan lulus dalam 19 rangkaian, tanpa galat runtime. Harness Node.js + jsdom + fake-indexeddb, dengan repo GitHub tiruan sehingga beberapa "perangkat" bisa berbagi satu repo tanpa jaringan.
+
+- **1–2. Paritas analitis v6.1.0 vs v6.2.0** pada `Contoh.xlsx` dan `ContohEndOfDay.xlsx` — 19 pemeriksaan atas 5.682 baris Done dan 9.422 baris Order: jumlah baris, sapuan HAKA, sapuan HAKI, akumulasi, distribusi, kartu broker, kartu ringkasan, dan tanda tangan isi
+- **3.** Data per tanggal benar-benar mendarat di store `dates`, bukan di `localStorage`
+- **4.** Kapasitas: dengan kuota 5 MB, v6.1 hanya berhasil menyimpan 13 dari 30 tanggal; v6.2 menyimpan ketiga puluhnya
+- **5.** Migrasi `localStorage` → IndexedDB: seluruh baris terbawa, kunci lama bersih, pengaturan GitHub tidak ikut, tidak ada baris ganda
+- **6.** Cadangan lokal hilang sementara catatan sinkron bertahan: seluruh tanggal dinilai `belum dimuat`, nol permintaan `DELETE`, file di repo utuh, datanya terunduh kembali
+- **7.** Pembanding: v6.1.0 pada skenario yang sama mengosongkan repo lewat tiga `DELETE`
+- **8.** Penghapusan yang disengaja tetap sampai ke repo, dan catatannya dicabut setelah tuntas
+- **9.** Penghapusan sebagian menimpa file, tidak menghapusnya
+- **10.** `ghPush()` dan `ghSyncDate()` menolak menghapus tanggal yang kosong tanpa catatan penghapusan
+- **11.** Penghapusan massal: konfirmasi diminta sekali, menyebut jumlah dan setiap tanggalnya; ditolak → nol `DELETE`, catatan tetap tersimpan
+- **12.** Disetujui → keempat file terhapus; dua penghapusan (di bawah ambang) → tidak bertanya, tetap dijalankan
+- **13.** Sinkron dua arah lintas perangkat: `belum dimuat`, tanggal baru dari perangkat lain, `perlu dimuat ulang`, penghapusan baris ikut sampai
+- **14.** Bentrok: versi yang stempel waktunya paling baru menang
+- **15.** `dihapus di repo`: perangkat kedua ikut membuang datanya dan cadangan lokalnya, tanpa salah menandainya sebagai penghapusan tertunda
+- **16.** Luring lalu menyusul; sinkron ulang tanpa perubahan tidak menimbulkan lalu lintas file sama sekali
+- **17.** File 0,85 MB bolak-balik: tanda tangan isi dan seluruh hasil analisis identik
+- **18.** Jalan tanpa GitHub; muat ulang membaca cadangan dari IndexedDB; IndexedDB diblokir → jatuh ke `localStorage`; tanpa penyimpanan apa pun analisis tetap jalan
+- **19.** **Sinkronkan** ditolak selama cadangan lokal belum selesai dibaca — nol permintaan ke repo
 
 ---
 
